@@ -68,6 +68,7 @@ const getGstQuarterlySummary = async ({
 
   const gstRegistered = emptyBucket();
   const nonGstRegistered = emptyBucket();
+  const combined = emptyBucket();
   const invoiceRows = [];
 
   for (const invoice of invoices) {
@@ -76,6 +77,7 @@ const getGstQuarterlySummary = async ({
     const bucket = isGstRegistered ? gstRegistered : nonGstRegistered;
 
     addToBucket(bucket, tax);
+    addToBucket(combined, tax);
 
     invoiceRows.push({
       _id: invoice._id,
@@ -93,10 +95,6 @@ const getGstQuarterlySummary = async ({
       total: tax.total.toFixed(2),
     });
   }
-
-  const combined = emptyBucket();
-  addToBucket(combined, gstRegistered);
-  addToBucket(combined, nonGstRegistered);
 
   return {
     period: {
