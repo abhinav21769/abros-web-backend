@@ -18,6 +18,7 @@ const customerServiceRoutes = require("./src/routes/customerService.routes");
 const telegramRoutes = require("./src/routes/telegram.routes");
 const { authenticate } = require("./src/middleware/auth.middleware");
 const { ERROR_CODES, sendSuccess, sendError } = require("./src/utils/response");
+const { getVersionInfo } = require("./src/utils/version");
 const { ERRORS } = require("./src/utils/messages");
 const { startTelegramPolling } = require("./src/services/telegramBot.service");
 
@@ -65,12 +66,13 @@ app.get("/health", (req, res) => {
   res.status(200).send("ok");
 });
 
+app.get("/version", (req, res) => sendSuccess(res, { data: getVersionInfo() }));
 
 app.get("/", (req, res) => {
   return sendSuccess(res, {
     message: "Abros Healthcare - Medicine Inventory Management System",
     data: {
-      version: "1.0.0",
+      ...getVersionInfo(),
       endpoints: {
         auth: "/api/auth",
         medicines: "/api/medicines",
