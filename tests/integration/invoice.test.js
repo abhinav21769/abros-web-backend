@@ -740,4 +740,171 @@ describe("Invoice API Endpoints", () => {
       expect(await qty("PMH-275A")).toBe(74);
     });
   });
+
+  describe("expired batches are not sold", () => {
+    const DAY = 86400000;
+    const inDays = (days) => new Date(Date.now() + days * DAY);
+    let med;
+
+    const batch = (batchNumber, days, quantity = 50) => ({
+      batchNumber,
+      expiryDate: inDays(days),
+      mrp: 50,
+      rate: 30,
+      ptr: 28,
+      quantity,
+    });
+    const qty = async (batchNumber) =>
+      (await Medicine.findById(med._id)).batches.find((b) => b.batchNumber === batchNumber)
+        .quantity;
+    const expire = (batchNumber) =>
+      Medicine.collection.updateOne(
+        { _id: med._id, "batches.batchNumber": batchNumber },
+        { $set: { "batches.$.expiryDate": inDays(-5) } },
+      );
+    const line = (quantity, batchNumber) => ({
+      medicine: med._id,
+      medicineName: med.name,
+      quantity,
+      rate: 40,
+      ...(batchNumber ? { batchNumber } : {}),
+    });
+    const sell = (...items) =>
+      request(app)
+        .post("/api/invoices")
+        .set("Authorization", `Bearer ${authToken}`)
+        .send({ customer: customer._id, items });
+    const update = (id, body) =>
+      request(app)
+        .put(`/api/invoices/${id}`)
+        .set("Authorization", `Bearer ${authToken}`)
+        .send(body);
+
+    beforeEach(async () => {
+      med = await createTestMedicine({
+        name: "Mixed Stock",
+        batches: [batch("OLD", -30), batch("NEW", 200)],
+      });
+    });
+
+    test("automatic picking skips the expired batch", async () => {
+      const res = await sell(line(15));
+      expect(res.status).toBe(201);
+      expect(res.body.data.items[0].batchNumber).toBe("NEW");
+      expect(await qty("OLD")).toBe(50);
+      expect(await qty("NEW")).toBe(35);
+    });
+
+    test("expired units do not count towards what is available", async () => {
+      const res = await sell(line(60));
+      expect(res.status).toBe(400);
+      expect(res.body.error.message).toBe(
+        "Not enough stock for Mixed Stock. Requested 60, available 50. Another 50 in stock can't be sold because they have expired.",
+      );
+      expect(await Invoice.countDocuments()).toBe(0);
+      expect(await qty("NEW")).toBe(50);
+    });
+
+    test("naming the expired batch is refused with the reason", async () => {
+      const res = await sell(line(5, "old"));
+      expect(res.status).toBe(400);
+      expect(res.body.error.message).toMatch(
+        /^Batch OLD of Mixed Stock expired on .+ and can't be sold\. Choose another batch\.$/,
+      );
+      expect(await qty("OLD")).toBe(50);
+    });
+
+    test("a batch can still be sold on its expiry day", async () => {
+      med = await createTestMedicine({ name: "Last Day", batches: [batch("TODAY", 0)] });
+      expect((await sell(line(5, "TODAY"))).status).toBe(201);
+      expect(await qty("TODAY")).toBe(45);
+    });
+
+    test("a bill can be marked paid after its batch expires", async () => {
+      const sale = await sell(line(10, "NEW"));
+      await expire("NEW");
+
+      const res = await update(sale.body.data._id, { status: "paid" });
+      expect(res.status).toBe(200);
+      expect(res.body.data.status).toBe("paid");
+      expect(await qty("NEW")).toBe(40);
+    });
+
+    test("an edited bill keeps its expired units but cannot take more", async () => {
+      const sale = await sell(line(10, "NEW"));
+      await expire("NEW");
+      const id = sale.body.data._id;
+
+      expect((await update(id, { items: [line(8, "NEW")] })).status).toBe(200);
+      expect(await qty("NEW")).toBe(42);
+
+      const more = await update(id, { items: [line(9, "NEW")] });
+      expect(more.status).toBe(400);
+      expect(more.body.error.message).toContain("This bill can keep the 8 it already has");
+    });
+
+    test("the kept units can only be claimed once across lines", async () => {
+      const sale = await sell(line(10, "NEW"));
+      await expire("NEW");
+
+      const res = await update(sale.body.data._id, { items: [line(10, "NEW"), line(10, "NEW")] });
+      expect(res.status).toBe(400);
+    });
+
+    test("a split bill can be saved again after its first batch expires", async () => {
+      med = await createTestMedicine({
+        name: "Split Stock",
+        batches: [batch("FIRST", 10, 10), batch("SECOND", 200)],
+      });
+      const sale = await sell(line(36));
+      // Units returned to FIRST since the sale must not be sold on.
+      await Medicine.collection.updateOne(
+        { _id: med._id, "batches.batchNumber": "FIRST" },
+        { $set: { "batches.$.quantity": 4 } },
+      );
+      await expire("FIRST");
+
+      const res = await update(sale.body.data._id, { items: [line(40, "FIRST")] });
+      expect(res.status).toBe(200);
+      expect(await qty("FIRST")).toBe(4);
+      expect(await qty("SECOND")).toBe(20);
+    });
+
+    test("deleting a sale puts units back into an expired batch", async () => {
+      const sale = await sell(line(10, "NEW"));
+      await expire("NEW");
+      const res = await request(app)
+        .delete(`/api/invoices/${sale.body.data._id}`)
+        .set("Authorization", `Bearer ${authToken}`);
+      expect(res.status).toBe(200);
+      expect(await qty("NEW")).toBe(50);
+    });
+
+    test("a paid purchase of a batch that has expired can still be undone", async () => {
+      const buy = () =>
+        request(app)
+          .post("/api/invoices")
+          .set("Authorization", `Bearer ${authToken}`)
+          .send({
+            invoiceType: "purchase",
+            supplier: "Acme",
+            supplierContact: "9876543210",
+            status: "paid",
+            items: [{ ...line(20, "OLD"), expiryDate: inDays(-30), mrp: 50 }],
+          });
+
+      const first = await buy();
+      expect(first.status).toBe(201);
+      expect(await qty("OLD")).toBe(70);
+      expect((await update(first.body.data._id, { status: "pending" })).status).toBe(200);
+      expect(await qty("OLD")).toBe(50);
+
+      const second = await buy();
+      const del = await request(app)
+        .delete(`/api/invoices/${second.body.data._id}`)
+        .set("Authorization", `Bearer ${authToken}`);
+      expect(del.status).toBe(200);
+      expect(await qty("OLD")).toBe(50);
+    });
+  });
 });

@@ -210,10 +210,12 @@ const deleteInvoice = async (req, res) => {
         };
 
         if ((existing.invoiceType || "sale") === "purchase") {
-          await deductStockForItems(existing.items, session, {
-            type: "purchase",
-            ...ledgerMeta,
-          });
+          await deductStockForItems(
+            existing.items,
+            session,
+            { type: "purchase", ...ledgerMeta },
+            { allowExpired: true },
+          );
         } else {
           await restoreStockForItems(existing.items, session, {
             type: "sale",
