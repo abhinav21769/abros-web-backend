@@ -2,18 +2,39 @@ const mongoose = require("mongoose");
 const Medicine = require("../models/medicine.model");
 const { recordLedgerEntry } = require("./ledger.service");
 const StockLedger = require("../models/stockLedger.model");
+const { isBatchExpired } = require("../utils/batchExpiry");
+const { ERRORS } = require("../utils/messages");
 
 class InsufficientStockError extends Error {
-  constructor(medicineName, requested, available, batchNumber) {
+  constructor(medicineName, requested, available, batchNumber, expired = 0) {
     const batchInfo = batchNumber ? ` (Batch: ${batchNumber})` : "";
+    const expiredInfo = expired > 0 ? ERRORS.expiredStock.leftOver(expired) : "";
     super(
-      `Not enough stock for ${medicineName}${batchInfo}. Requested ${requested}, available ${available ?? 0}.`,
+      `Not enough stock for ${medicineName}${batchInfo}. Requested ${requested}, available ${available ?? 0}.${expiredInfo}`,
     );
     this.name = "InsufficientStockError";
     this.medicineName = medicineName;
     this.requested = requested;
     this.available = available;
     this.batchNumber = batchNumber;
+  }
+}
+
+// The batch was named on the line, holds stock, but is past its expiry date.
+class ExpiredStockError extends InsufficientStockError {
+  constructor(medicineName, requested, batch, held = 0) {
+    super(medicineName, requested, held, batch.batchNumber);
+    const expiredOn = new Date(batch.expiryDate).toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      timeZone: "Asia/Kolkata",
+    });
+    this.name = "ExpiredStockError";
+    this.message =
+      held > 0
+        ? ERRORS.expiredStock.batchOnBill(medicineName, batch.batchNumber, expiredOn, held)
+        : ERRORS.expiredStock.batch(medicineName, batch.batchNumber, expiredOn);
   }
 }
 
@@ -150,13 +171,28 @@ function snapshotBatch(batch) {
   };
 }
 
+const batchKey = (medicineId, batchNumber) =>
+  `${medicineId}|${String(batchNumber || "").trim().toLowerCase()}`;
+
 /**
  * Deducts stock for given items (sales).
  * If item specifies batchNumber, deducts from that specific batch.
  * Otherwise, auto-allocates stock using FEFO (First Expiry First Out).
  * Also populates missing batchNumber/expiryDate/mrp back onto item objects.
+ *
+ * Expired batches are never sold. Two callers need an exception:
+ *   - `allowExpired`: undoing a purchase takes stock out without selling it;
+ *   - `heldUnits`: editing a bill puts its units back and takes them again. Units
+ *     it already sold stay sold, even if their batch has expired since, so an old
+ *     bill can still be marked paid or corrected. Keyed by batchKey, and used up
+ *     as lines claim them.
  */
-async function deductStockForItems(items = [], session = null, ledgerMeta = null) {
+async function deductStockForItems(
+  items = [],
+  session = null,
+  ledgerMeta = null,
+  { allowExpired = false, heldUnits = new Map() } = {},
+) {
   for (const item of items) {
     await withStockWriteRetry(session, async () => {
       const medicineId = getMedicineId(item);
@@ -184,12 +220,34 @@ async function deductStockForItems(items = [], session = null, ledgerMeta = null
         }
       }
 
+      const now = new Date();
+      const isBlocked = (batch) => !allowExpired && isBatchExpired(batch, now);
+      const heldFrom = (batch) =>
+        heldUnits.get(batchKey(medicineId, batch.batchNumber)) || 0;
+      const usableFrom = (batch) =>
+        isBlocked(batch)
+          ? Math.min(batch.quantity || 0, heldFrom(batch))
+          : batch.quantity || 0;
+      // Called once the save went through, so a retried write cannot claim twice.
+      const claimHeld = (allocations) => {
+        for (const { batchNumber, quantity } of allocations) {
+          const key = batchKey(medicineId, batchNumber);
+          if (heldUnits.has(key)) {
+            heldUnits.set(key, Math.max(0, heldUnits.get(key) - quantity));
+          }
+        }
+      };
+
       const specifiedBatchNum = item.batchNumber?.trim();
 
       if (specifiedBatchNum) {
         const batch = medicine.batches.find(
           (b) => b.batchNumber.toLowerCase() === specifiedBatchNum.toLowerCase(),
         );
+
+        if (batch && isBlocked(batch) && usableFrom(batch) < units) {
+          throw new ExpiredStockError(medicine.name, units, batch, usableFrom(batch));
+        }
 
         if (!batch || batch.quantity < units) {
           throw new InsufficientStockError(
@@ -210,6 +268,7 @@ async function deductStockForItems(items = [], session = null, ledgerMeta = null
         ];
 
         await medicine.save({ session });
+        claimHeld(item.batchAllocations);
 
         if (ledgerMeta) {
           await recordLedgerEntry(
@@ -230,20 +289,23 @@ async function deductStockForItems(items = [], session = null, ledgerMeta = null
         }
       } else {
         const totalAvailable = medicine.batches.reduce(
-          (sum, b) => sum + (b.quantity || 0),
+          (sum, b) => sum + usableFrom(b),
           0,
         );
 
         if (totalAvailable < units) {
+          const inStock = medicine.batches.reduce((sum, b) => sum + (b.quantity || 0), 0);
           throw new InsufficientStockError(
             medicine.name,
             units,
             totalAvailable,
+            undefined,
+            inStock - totalAvailable,
           );
         }
 
         const sortedBatches = medicine.batches
-          .filter((b) => b.quantity > 0)
+          .filter((b) => usableFrom(b) > 0)
           .sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate));
 
         let remainingToDeduct = units;
@@ -253,7 +315,7 @@ async function deductStockForItems(items = [], session = null, ledgerMeta = null
 
         for (const batch of sortedBatches) {
           if (remainingToDeduct <= 0) break;
-          const deduct = Math.min(batch.quantity, remainingToDeduct);
+          const deduct = Math.min(usableFrom(batch), remainingToDeduct);
           batch.quantity -= deduct;
           remainingToDeduct -= deduct;
           if (!primaryUsedBatch) primaryUsedBatch = batch;
@@ -274,6 +336,7 @@ async function deductStockForItems(items = [], session = null, ledgerMeta = null
         }
 
         await medicine.save({ session });
+        claimHeld(allocations);
 
         if (ledgerMeta) {
           for (const ld of ledgerDeductions) {
@@ -452,8 +515,13 @@ async function resolveRestoreParts(item, medicine, units, session, ledgerMeta) {
  * removed recreated that batch from the SELLING price and invented an expiry a
  * year out, quietly destroying cost price, MRP and expiry tracking. Restoring is
  * not purchasing: the quantity goes back, cost and expiry never move.
+ *
+ * Resolves to the units put back per batch, keyed by batchKey, so an edit can
+ * take the same ones again (see `heldUnits` on deductStockForItems).
  */
 async function restoreStockForItems(items = [], session = null, ledgerMeta = null) {
+  const restored = new Map();
+
   for (const item of items) {
     await withStockWriteRetry(session, async () => {
       const medicineId = getMedicineId(item);
@@ -520,6 +588,11 @@ async function restoreStockForItems(items = [], session = null, ledgerMeta = nul
 
       await medicine.save({ session });
 
+      for (const part of parts) {
+        const key = batchKey(medicineId, part.batchNumber);
+        restored.set(key, (restored.get(key) || 0) + part.quantity);
+      }
+
       if (ledgerMeta) {
         await recordLedgerEntry(
           parts.map((part) => ({
@@ -539,6 +612,8 @@ async function restoreStockForItems(items = [], session = null, ledgerMeta = nul
       }
     });
   }
+
+  return restored;
 }
 
 /**
@@ -558,7 +633,12 @@ async function syncInvoiceStockChanges(
 
   if (wasActive && !isActive) {
     if (invoiceType === "purchase") {
-      await deductStockForItems(oldItems, session, { type: "adjustment", ...ledgerMeta });
+      await deductStockForItems(
+        oldItems,
+        session,
+        { type: "adjustment", ...ledgerMeta },
+        { allowExpired: true },
+      );
     } else {
       await restoreStockForItems(oldItems, session, ledgerMeta);
     }
@@ -570,12 +650,17 @@ async function syncInvoiceStockChanges(
     }
   } else if (wasActive && isActive) {
     if (invoiceType === "purchase") {
-      await deductStockForItems(oldItems, session, { type: "adjustment", ...ledgerMeta });
+      await deductStockForItems(
+        oldItems,
+        session,
+        { type: "adjustment", ...ledgerMeta },
+        { allowExpired: true },
+      );
       await addStockForItems(newItems, session, ledgerMeta);
     } else {
       releaseSplitBatchPins(oldItems, newItems);
-      await restoreStockForItems(oldItems, session, ledgerMeta);
-      await deductStockForItems(newItems, session, ledgerMeta);
+      const heldUnits = await restoreStockForItems(oldItems, session, ledgerMeta);
+      await deductStockForItems(newItems, session, ledgerMeta, { heldUnits });
     }
   }
 }
@@ -604,6 +689,7 @@ function releaseSplitBatchPins(oldItems = [], newItems = []) {
 }
 
 module.exports = {
+  ExpiredStockError,
   InsufficientStockError,
   deductStockForItems,
   addStockForItems,
