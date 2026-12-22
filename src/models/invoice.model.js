@@ -98,6 +98,18 @@ const invoiceItemSchema = new mongoose.Schema(
   { _id: false },
 );
 
+// Customer details as they were when the bill was issued.
+const customerDetailsSchema = new mongoose.Schema(
+  {
+    name: { type: String, trim: true },
+    address: { type: String, trim: true },
+    contact: { type: String, trim: true },
+    gstin: { type: String, trim: true, uppercase: true },
+    dlNo: { type: String, trim: true, uppercase: true },
+  },
+  { _id: false },
+);
+
 const invoiceSchema = new mongoose.Schema(
   {
     invoiceNumber: {
@@ -119,6 +131,10 @@ const invoiceSchema = new mongoose.Schema(
       required() {
         return this.invoiceType === "sale";
       },
+    },
+    customerDetails: {
+      type: customerDetailsSchema,
+      default: undefined,
     },
     supplier: {
       type: String,

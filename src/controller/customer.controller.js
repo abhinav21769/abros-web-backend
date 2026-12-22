@@ -1,4 +1,7 @@
 const Customer = require("../models/customer.model");
+const {
+  freezeCustomerDetailsOnInvoices,
+} = require("../services/customerDetails.service");
 const { ERROR_CODES, sendSuccess, sendError } = require("../utils/response");
 const { SUCCESS, ERRORS, getUserMessage } = require("../utils/messages");
 
@@ -156,6 +159,9 @@ const getCustomerByDlNo = async (req, res) => {
 
 const updateCustomer = async (req, res) => {
   try {
+    const current = await Customer.findById(req.params.id);
+    if (current) await freezeCustomerDetailsOnInvoices(current);
+
     const customer = await Customer.findByIdAndUpdate(
       req.params.id,
       normalizeCustomerPayload(req.body),
@@ -190,6 +196,9 @@ const updateCustomer = async (req, res) => {
 
 const deleteCustomer = async (req, res) => {
   try {
+    const current = await Customer.findById(req.params.id);
+    if (current) await freezeCustomerDetailsOnInvoices(current);
+
     const customer = await Customer.findByIdAndDelete(req.params.id);
 
     if (!customer) {

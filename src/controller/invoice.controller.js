@@ -14,6 +14,10 @@ const {
   updateInvoiceRecord,
 } = require("../services/invoice.service");
 const {
+  CUSTOMER_POPULATE_FIELDS,
+  withBilledCustomer,
+} = require("../services/customerDetails.service");
+const {
   InsufficientStockError,
   deductStockForItems,
   isInvoiceStockActive,
@@ -100,6 +104,8 @@ const getAllInvoices = async (req, res) => {
       filter.$or = [
         { invoiceNumber: { $regex: searchTerm, $options: "i" } },
         { customer: { $in: matchingCustomerIds } },
+        { "customerDetails.name": { $regex: searchTerm, $options: "i" } },
+        { "customerDetails.contact": { $regex: searchTerm, $options: "i" } },
         { supplier: { $regex: searchTerm, $options: "i" } },
         { supplierContact: { $regex: searchTerm, $options: "i" } },
       ];
@@ -109,7 +115,7 @@ const getAllInvoices = async (req, res) => {
     const sortOrder = order === "asc" ? 1 : -1;
 
     const invoices = await Invoice.find(filter)
-      .populate("customer", "name address contact gstin dlNo")
+      .populate("customer", CUSTOMER_POPULATE_FIELDS)
       .sort({ [safeSortBy]: sortOrder })
       .limit(parseInt(limit))
       .skip(skip);
@@ -118,7 +124,7 @@ const getAllInvoices = async (req, res) => {
 
     return sendSuccess(res, {
       data: {
-        items: invoices,
+        items: invoices.map(withBilledCustomer),
         pagination: {
           currentPage: parseInt(page),
           totalPages: Math.ceil(total / limit),
@@ -140,7 +146,7 @@ const getAllInvoices = async (req, res) => {
 const getInvoiceById = async (req, res) => {
   try {
     const invoice = await Invoice.findById(req.params.id)
-      .populate("customer", "name address contact gstin dlNo")
+      .populate("customer", CUSTOMER_POPULATE_FIELDS)
       .populate("items.medicine", MEDICINE_POPULATE_FIELDS);
 
     if (!invoice) {
@@ -152,7 +158,7 @@ const getInvoiceById = async (req, res) => {
       });
     }
 
-    return sendSuccess(res, { data: invoice });
+    return sendSuccess(res, { data: withBilledCustomer(invoice) });
   } catch (error) {
     return sendError(res, {
       message: ERRORS.loadFailed.invoice,
