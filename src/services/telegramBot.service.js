@@ -186,7 +186,7 @@ const sendInvoicePdf = async (chatId, invoice, caption) => {
 const loadCatalog = async () => {
   const [customers, medicines] = await Promise.all([
     Customer.find({}, "name address contact").lean(),
-    Medicine.find({}, "name packagingType ptr rate mrp hsn gstRate quantity").lean(),
+    Medicine.find({}, "name packagingType ptr rate mrp hsn gstRate quantity expiryDate batches").lean(),
   ]);
   return { customers, medicines };
 };

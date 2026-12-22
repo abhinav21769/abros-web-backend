@@ -143,6 +143,28 @@ describe("billDraft", () => {
       expect(formatDraft(draft)).toMatch(/only 3 in stock/);
     });
 
+    it("leaves expired batches out of the stock it warns about", () => {
+      const inDays = (days) => new Date(Date.now() + days * 86400000);
+      const medicines = [
+        {
+          _id: "m5",
+          name: "Mixed Syrup",
+          ptr: 30,
+          quantity: 12,
+          batches: [
+            { batchNumber: "OLD", quantity: 8, expiryDate: inDays(-10) },
+            { batchNumber: "NEW", quantity: 4, expiryDate: inDays(200) },
+          ],
+        },
+      ];
+      const draft = applyInterpretation(
+        createDraft(),
+        interpret({ customerName: "sharma", items: [{ medicineName: "mixed syrup", quantity: 10 }] }),
+        { ...catalog, medicines },
+      );
+      expect(formatDraft(draft)).toMatch(/only 4 in stock/);
+    });
+
     it("sets credit bills to pending", () => {
       const draft = applyInterpretation(
         createDraft(),

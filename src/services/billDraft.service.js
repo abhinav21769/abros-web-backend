@@ -5,6 +5,7 @@
 // network, no database - so it can be tested without either.
 
 const crypto = require("crypto");
+const { getSellableQuantity } = require("../utils/batchExpiry");
 const { buildInvoiceTotals, calculateInvoiceTaxBreakdown } = require("../utils/invoiceTax");
 const { resolveEntity } = require("./billMatching.service");
 
@@ -115,7 +116,7 @@ const draftFromInvoice = (invoice, catalog) => {
       gstRate: item.gstRate,
       hsn: item.hsn,
       // Stock on the shelf plus what this very line is already holding.
-      available: medicine ? Number(medicine.quantity || 0) + units : null,
+      available: medicine ? getSellableQuantity(medicine) + units : null,
       original: {
         quantity: item.quantity,
         free: item.free || 0,
@@ -159,7 +160,7 @@ const addLine = (draft, medicine, spec, fuzzyFrom) => {
     discount: spec.discount ?? 0,
     gstRate: medicineGstRate(medicine),
     hsn: medicine.hsn,
-    available: Number(medicine.quantity || 0),
+    available: getSellableQuantity(medicine),
     isNew: draft.mode === "edit",
     guessedFrom: fuzzyFrom || null,
     rateGuessed: spec.rate === null,
@@ -280,7 +281,7 @@ const applyInterpretation = (draft, interpretation, catalog) => {
           id: String(m._id),
           name: m.name,
           packaging: m.packagingType || "",
-          stock: Number(m.quantity || 0),
+          stock: getSellableQuantity(m),
         })),
       });
     } else {
