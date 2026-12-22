@@ -2,6 +2,11 @@ const Invoice = require("../models/invoice.model");
 const { buildInvoiceTotals } = require("../utils/invoiceTax");
 const { ERRORS } = require("../utils/messages");
 const {
+  CUSTOMER_POPULATE_FIELDS,
+  loadCustomerDetails,
+  withBilledCustomer,
+} = require("./customerDetails.service");
+const {
   addStockForItems,
   deductStockForItems,
   isInvoiceStockActive,
@@ -100,9 +105,9 @@ const generateInvoiceNumberValue = async (invoiceType = "sale") => {
 };
 
 const populateInvoice = async (invoice) => {
-  await invoice.populate("customer", "name address contact gstin dlNo");
+  await invoice.populate("customer", CUSTOMER_POPULATE_FIELDS);
   await invoice.populate("items.medicine", MEDICINE_POPULATE_FIELDS);
-  return invoice;
+  return withBilledCustomer(invoice);
 };
 
 const createInvoiceRecord = async (payload) => {
@@ -119,10 +124,15 @@ const createInvoiceRecord = async (payload) => {
   const paidAt = status === "paid" ? resolvePaidAt(rest.paidAt) : undefined;
 
   const invoice = await withTransaction(async (session) => {
+    // Always read from the customer record, never from the request body.
+    const customerDetails =
+      type === "sale" ? await loadCustomerDetails(rest.customer, session) : null;
+
     const created = new Invoice({
       ...rest,
       invoiceNumber,
       invoiceType: type,
+      customerDetails: customerDetails || undefined,
       status,
       paidAt,
       invoiceDate: normalizeInvoiceDate(invoiceDate),
@@ -284,6 +294,18 @@ const updateInvoiceRecord = async (id, body = {}) => {
       updateData.invoiceDate = normalizeInvoiceDate(updateData.invoiceDate);
     }
 
+    // The bill keeps the details it was issued with. They change only when it
+    // moves to another customer, or when the user asks for the latest ones.
+    if ((existing.invoiceType || "sale") === "sale") {
+      const customerId = updateData.customer || existing.customer;
+      const customerChanged = String(customerId) !== String(existing.customer);
+
+      if (customerChanged || body.refreshCustomerDetails === true) {
+        const details = await loadCustomerDetails(customerId, session);
+        if (details || customerChanged) updateData.customerDetails = details;
+      }
+    }
+
     // Totals always come from the items we just normalized. When the request
     // carries no items, the stored totals are left exactly as they are.
     if (totals) {
@@ -351,9 +373,7 @@ const updateInvoiceRecord = async (id, body = {}) => {
 
   if (!invoice) return null;
 
-  await invoice.populate("customer", "name address contact gstin dlNo");
-  await invoice.populate("items.medicine", MEDICINE_POPULATE_FIELDS);
-  return invoice;
+  return populateInvoice(invoice);
 };
 
 module.exports = {
