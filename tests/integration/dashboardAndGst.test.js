@@ -291,6 +291,51 @@ describe("Dashboard & GST API Endpoints", () => {
       expect(res.body.data.period.toDate).toBe("2027-03-31");
     });
 
+    test("counts invoices, not customer groups, in the combined totals", async () => {
+      const registered = await createTestCustomer();
+      const unregistered = await createTestCustomer({ gstin: "" });
+      const medicine = await createTestMedicine();
+
+      // A fixed past date, so the quarter does not depend on when the test runs.
+      for (const customer of [registered, registered, unregistered]) {
+        const created = await request(app)
+          .post("/api/invoices")
+          .set("Authorization", `Bearer ${authToken}`)
+          .send({
+            customer: customer._id,
+            invoiceDate: "2023-05-10",
+            paymentType: "cash",
+            items: [
+              { medicine: medicine._id, medicineName: medicine.name, quantity: 2, rate: 100, gstRate: 5 },
+            ],
+          });
+        expect(created.status).toBe(201);
+      }
+
+      const getSummary = async (query) => {
+        const res = await request(app)
+          .get(`/api/gst/quarterly-summary?${query}`)
+          .set("Authorization", `Bearer ${authToken}`);
+        expect(res.status).toBe(200);
+        return res.body.data.summary;
+      };
+
+      const billed = await getSummary("financialYear=2023&quarter=1");
+      expect(billed.gstRegistered.invoiceCount).toBe(2);
+      expect(billed.nonGstRegistered.invoiceCount).toBe(1);
+      expect(billed.combined).toEqual({
+        invoiceCount: 3,
+        subtotal: "600.00",
+        cgst: "15.00",
+        sgst: "15.00",
+        gst: "30.00",
+        total: "630.00",
+      });
+
+      const empty = await getSummary("financialYear=2023&quarter=2");
+      expect(empty.combined.invoiceCount).toBe(0);
+    });
+
     test("returns 400 for invalid quarter query", async () => {
       const res = await request(app)
         .get("/api/gst/quarterly-summary?quarter=10")
