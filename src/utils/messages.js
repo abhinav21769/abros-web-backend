@@ -71,6 +71,13 @@ const ERRORS = {
   },
   insufficientStock:
     "Not enough stock in inventory for one or more medicines on this invoice.",
+  expiredStock: {
+    batch: (medicineName, batchNumber, expiredOn) =>
+      `Batch ${batchNumber} of ${medicineName} expired on ${expiredOn} and can't be sold. Choose another batch.`,
+    batchOnBill: (medicineName, batchNumber, expiredOn, held) =>
+      `Batch ${batchNumber} of ${medicineName} expired on ${expiredOn}. This bill can keep the ${held} it already has, but no more can be added from it.`,
+    leftOver: (units) => ` Another ${units} in stock can't be sold because they have expired.`,
+  },
   deleteFailed: {
     medicine: "Could not remove medicine. Please try again.",
     customer: "Could not remove customer. Please try again.",
@@ -169,7 +176,7 @@ function getDuplicateMessage(error) {
 }
 
 function getUserMessage(error, fallback = ERRORS.generic) {
-  if (error?.name === "InsufficientStockError") {
+  if (["InsufficientStockError", "ExpiredStockError"].includes(error?.name)) {
     return error.message;
   }
 

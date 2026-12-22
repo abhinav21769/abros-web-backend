@@ -270,6 +270,40 @@ describe("Telegram billing bot", () => {
     expect(await Invoice.countDocuments()).toBe(1);
   });
 
+  it("leaves expired stock out of the draft and the bill", async () => {
+    await createTestCustomer({ name: "Rishi Gautam" });
+    const batch = (batchNumber, days, quantity) => ({
+      batchNumber,
+      expiryDate: new Date(Date.now() + days * 86400000),
+      mrp: 60,
+      rate: 40,
+      ptr: 45,
+      quantity,
+    });
+    const medicine = await createTestMedicine({
+      name: "Rosmont 20",
+      batches: [batch("OLD", -10, 30), batch("NEW", 200, 5)],
+    });
+
+    geminiReplies.push({
+      intent: "create",
+      customerName: "rishi gautam",
+      items: [{ medicineName: "rosmont 20", quantity: 20 }],
+    });
+    await say("20 rosmont 20 for rishi gautam");
+    expect(lastMessage().text).toContain("only 5 in stock");
+
+    geminiReplies.push({ intent: "edit", updateItems: [{ target: "rosmont", quantity: 4 }] });
+    await say("make it 4");
+    await tap(button(lastMessage(), "Create bill").callback_data);
+
+    const saved = await Medicine.findById(medicine._id);
+    expect(saved.batches.map((b) => [b.batchNumber, b.quantity])).toEqual([
+      ["OLD", 30],
+      ["NEW", 1],
+    ]);
+  });
+
   it("refuses anyone who is not the owner", async () => {
     process.env.TELEGRAM_OWNER_CHAT_ID = "999999999";
 
