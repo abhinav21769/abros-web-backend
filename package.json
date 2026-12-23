@@ -1,6 +1,6 @@
 {
   "name": "abros-web-backend",
-  "version": "1.0.0",
+  "version": "1.1.2",
   "description": "",
   "main": "app.js",
   "scripts": {
@@ -9,13 +9,16 @@
     "start:dev": "cross-env NODE_ENV=development nodemon app.js",
     "start:prod": "cross-env NODE_ENV=production node app.js",
     "create-user": "node scripts/create-user.js",
+    "backfill-customer-details": "node scripts/backfill-invoice-customer-details.js",
     "migrate-batches": "node scripts/migrate-batches.js",
     "test": "cross-env NODE_ENV=test jest --runInBand --detectOpenHandles --forceExit"
   },
   "jest": {
     "testEnvironment": "node",
     "testTimeout": 30000,
-    "setupFilesAfterEnv": ["<rootDir>/tests/setup.js"]
+    "setupFilesAfterEnv": [
+      "<rootDir>/tests/setup.js"
+    ]
   },
   "keywords": [],
   "author": "",
