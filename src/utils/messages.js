@@ -84,6 +84,9 @@ const ERRORS = {
     invoice: "Could not delete invoice. Please try again.",
     customerServiceEntry: "Could not remove entry. Please try again.",
   },
+  invalid: {
+    paymentDate: "Payment date must be a valid date that is not in the future.",
+  },
   immutable: {
     invoiceNumber:
       "Invoice number cannot be changed after the invoice is issued.",
@@ -91,6 +94,8 @@ const ERRORS = {
   duplicate: {
     gstin: "A customer with this GSTIN already exists.",
     dlNo: "A customer with this Drug License number already exists.",
+    dlNoTaken: (number) =>
+      `Drug License number ${number} already belongs to another customer.`,
     invoiceNumber: "This invoice number is already in use. Please use a different number.",
     username: "This username is already taken.",
   },

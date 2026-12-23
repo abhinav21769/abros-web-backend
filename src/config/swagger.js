@@ -326,7 +326,11 @@ const swaggerDocument = {
           address: { type: "string", example: "123 Main Street, Delhi" },
           contact: { type: "string", example: "9876543210" },
           gstin: { type: "string", example: "07AABCU9603R1ZM" },
-          dlNo: { type: "string", example: "DL-123456" },
+          dlNo: {
+            type: "string",
+            description: "One or more drug licence numbers, comma separated",
+            example: "WLF20B2026HR000446, WLF21B2026HR000442",
+          },
         },
       },
     },

@@ -59,6 +59,45 @@ describe("Customer API Endpoints", () => {
     });
   });
 
+  describe("multiple drug licences", () => {
+    const send = (method, path, body) =>
+      request(app)[method](path).set("Authorization", `Bearer ${authToken}`).send(body);
+    const base = { name: "Dr Lalit ENT", address: "Kurukshetra" };
+
+    test("stores a clean comma-separated list and finds the customer by any of them", async () => {
+      const res = await send("post", "/api/customers", { ...base, dlNo: " 20b-1,21B-2 ,, 20B-1" });
+      expect(res.status).toBe(201);
+      expect(res.body.data.dlNo).toBe("20B-1, 21B-2");
+
+      const found = await send("get", "/api/customers/dl/21b-2");
+      expect(found.body.data._id).toBe(res.body.data._id);
+      expect((await send("get", "/api/customers/dl/21B")).status).toBe(404);
+    });
+
+    test("rejects a licence another customer lists, on create and update", async () => {
+      await createTestCustomer({ dlNo: "20B-1, 21B-2" });
+      const created = await send("post", "/api/customers", { ...base, dlNo: "20B-9, 21B-2" });
+      expect(created.status).toBe(400);
+      expect(created.body.error.code).toBe("DUPLICATE_KEY");
+      expect(created.body.error.message).toContain("21B-2");
+
+      const other = await createTestCustomer({ dlNo: "20B-9" });
+      const updated = await send("put", `/api/customers/${other._id}`, { dlNo: "20B-9, 20B-1" });
+      expect(updated.status).toBe(400);
+      expect((await Customer.findById(other._id)).dlNo).toBe("20B-9");
+    });
+
+    test("adds, keeps and clears licences on update", async () => {
+      const { _id } = await createTestCustomer({ dlNo: "20B-1" });
+      const path = `/api/customers/${_id}`;
+      expect((await send("put", path, { dlNo: "20B-1, 21B-2" })).body.data.dlNo).toBe("20B-1, 21B-2");
+      expect((await send("put", path, { name: "Renamed" })).body.data.dlNo).toBe("20B-1, 21B-2");
+      const cleared = await send("put", path, { name: "Cleared", dlNo: "" });
+      expect(cleared.body.data.name).toBe("Cleared");
+      expect(cleared.body.data.dlNo).toBeUndefined();
+    });
+  });
+
   describe("GET /api/customers", () => {
     beforeEach(async () => {
       await createTestCustomer({ name: "MedPlus Pharmacy", contact: "9999999991" });

@@ -80,6 +80,12 @@ describe("fullInvoicePdf parity with the UI invoice", () => {
     expect(drawn).not.toContain("864.50");
   });
 
+  it("prints every drug licence, comma separated", async () => {
+    const dlNo = "WLF20B2026HR000446, WLF21B2026HR000442";
+    await buildInvoicePdf({ ...invoice, customer: { ...invoice.customer, dlNo } });
+    expect(drawn).toContain(dlNo);
+  });
+
   it("encodes the UPI request the same way the UI does", async () => {
     process.env.UPI_ID = "shop@bank";
     await buildInvoicePdf(invoice);

@@ -6,12 +6,17 @@ const logger = require("../utils/logger");
 
 const {
   ImmutableFieldError,
+  InvalidPaymentDateError,
   MEDICINE_POPULATE_FIELDS,
   createInvoiceRecord,
   generateInvoiceNumberValue,
   normalizeInvoiceType,
   updateInvoiceRecord,
 } = require("../services/invoice.service");
+const {
+  CUSTOMER_POPULATE_FIELDS,
+  withBilledCustomer,
+} = require("../services/customerDetails.service");
 const {
   InsufficientStockError,
   deductStockForItems,
@@ -30,6 +35,15 @@ const createInvoice = async (req, res) => {
       statusCode: 201,
     });
   } catch (error) {
+    if (error instanceof InvalidPaymentDateError) {
+      return sendError(res, {
+        message: error.message,
+        code: ERROR_CODES.VALIDATION_ERROR,
+        errorMessage: error.message,
+        statusCode: 400,
+      });
+    }
+
     return sendError(res, {
       message: ERRORS.saveFailed.invoice,
       code:
@@ -90,6 +104,8 @@ const getAllInvoices = async (req, res) => {
       filter.$or = [
         { invoiceNumber: { $regex: searchTerm, $options: "i" } },
         { customer: { $in: matchingCustomerIds } },
+        { "customerDetails.name": { $regex: searchTerm, $options: "i" } },
+        { "customerDetails.contact": { $regex: searchTerm, $options: "i" } },
         { supplier: { $regex: searchTerm, $options: "i" } },
         { supplierContact: { $regex: searchTerm, $options: "i" } },
       ];
@@ -99,7 +115,7 @@ const getAllInvoices = async (req, res) => {
     const sortOrder = order === "asc" ? 1 : -1;
 
     const invoices = await Invoice.find(filter)
-      .populate("customer", "name address contact gstin dlNo")
+      .populate("customer", CUSTOMER_POPULATE_FIELDS)
       .sort({ [safeSortBy]: sortOrder })
       .limit(parseInt(limit))
       .skip(skip);
@@ -108,7 +124,7 @@ const getAllInvoices = async (req, res) => {
 
     return sendSuccess(res, {
       data: {
-        items: invoices,
+        items: invoices.map(withBilledCustomer),
         pagination: {
           currentPage: parseInt(page),
           totalPages: Math.ceil(total / limit),
@@ -130,7 +146,7 @@ const getAllInvoices = async (req, res) => {
 const getInvoiceById = async (req, res) => {
   try {
     const invoice = await Invoice.findById(req.params.id)
-      .populate("customer", "name address contact gstin dlNo")
+      .populate("customer", CUSTOMER_POPULATE_FIELDS)
       .populate("items.medicine", MEDICINE_POPULATE_FIELDS);
 
     if (!invoice) {
@@ -142,7 +158,7 @@ const getInvoiceById = async (req, res) => {
       });
     }
 
-    return sendSuccess(res, { data: invoice });
+    return sendSuccess(res, { data: withBilledCustomer(invoice) });
   } catch (error) {
     return sendError(res, {
       message: ERRORS.loadFailed.invoice,
@@ -174,7 +190,9 @@ const updateInvoice = async (req, res) => {
       data: invoice,
     });
   } catch (error) {
-    const isImmutableField = error instanceof ImmutableFieldError;
+    const isImmutableField =
+      error instanceof ImmutableFieldError ||
+      error instanceof InvalidPaymentDateError;
 
     return sendError(res, {
       message: isImmutableField ? error.message : ERRORS.saveFailed.invoice,

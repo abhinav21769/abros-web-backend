@@ -1,4 +1,5 @@
 const Invoice = require("../models/invoice.model");
+const { withBilledCustomer } = require("./customerDetails.service");
 const { calculateInvoiceTaxBreakdown } = require("../utils/invoiceTax");
 const {
   getQuarterDateRange,
@@ -61,7 +62,7 @@ const getGstQuarterlySummary = async ({
   })
     .populate("customer", "name gstin dlNo")
     .select(
-      "invoiceNumber invoiceDate customer subtotal total status paymentType items",
+      "invoiceNumber invoiceDate customer customerDetails subtotal total status paymentType items",
     )
     .sort({ invoiceDate: -1 })
     .lean();
@@ -71,7 +72,7 @@ const getGstQuarterlySummary = async ({
   const combined = emptyBucket();
   const invoiceRows = [];
 
-  for (const invoice of invoices) {
+  for (const invoice of invoices.map(withBilledCustomer)) {
     const tax = calculateInvoiceTaxBreakdown(invoice.items || []);
     const isGstRegistered = Boolean(invoice.customer?.gstin);
     const bucket = isGstRegistered ? gstRegistered : nonGstRegistered;

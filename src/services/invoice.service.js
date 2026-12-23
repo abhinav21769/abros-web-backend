@@ -2,6 +2,11 @@ const Invoice = require("../models/invoice.model");
 const { buildInvoiceTotals } = require("../utils/invoiceTax");
 const { ERRORS } = require("../utils/messages");
 const {
+  CUSTOMER_POPULATE_FIELDS,
+  loadCustomerDetails,
+  withBilledCustomer,
+} = require("./customerDetails.service");
+const {
   addStockForItems,
   deductStockForItems,
   isInvoiceStockActive,
@@ -100,9 +105,9 @@ const generateInvoiceNumberValue = async (invoiceType = "sale") => {
 };
 
 const populateInvoice = async (invoice) => {
-  await invoice.populate("customer", "name address contact gstin dlNo");
+  await invoice.populate("customer", CUSTOMER_POPULATE_FIELDS);
   await invoice.populate("items.medicine", MEDICINE_POPULATE_FIELDS);
-  return invoice;
+  return withBilledCustomer(invoice);
 };
 
 const createInvoiceRecord = async (payload) => {
@@ -116,13 +121,18 @@ const createInvoiceRecord = async (payload) => {
   const invoiceNumber =
     rest.invoiceNumber || (await generateInvoiceNumberValue(type));
 
-  const paidAt = status === "paid" ? (rest.paidAt || new Date()) : undefined;
+  const paidAt = status === "paid" ? resolvePaidAt(rest.paidAt) : undefined;
 
   const invoice = await withTransaction(async (session) => {
+    // Always read from the customer record, never from the request body.
+    const customerDetails =
+      type === "sale" ? await loadCustomerDetails(rest.customer, session) : null;
+
     const created = new Invoice({
       ...rest,
       invoiceNumber,
       invoiceType: type,
+      customerDetails: customerDetails || undefined,
       status,
       paidAt,
       invoiceDate: normalizeInvoiceDate(invoiceDate),
@@ -177,6 +187,7 @@ const SALE_UPDATABLE_FIELDS = [
   "invoiceDate",
   "status",
   "paymentType",
+  "paidAt",
   "notes",
 ];
 
@@ -189,6 +200,7 @@ const PURCHASE_UPDATABLE_FIELDS = [
   "invoiceDate",
   "status",
   "paymentType",
+  "paidAt",
   "notes",
 ];
 
@@ -198,6 +210,29 @@ class ImmutableFieldError extends Error {
     this.name = "ImmutableFieldError";
   }
 }
+
+class InvalidPaymentDateError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "InvalidPaymentDateError";
+  }
+}
+
+// The date the payment was received, picked on a calendar. It is a day, not a
+// moment: stored as that IST day's midnight, like invoiceDate. A missing value
+// means "today"; an unreadable or future date is rejected rather than guessed.
+const resolvePaidAt = (value) => {
+  if (value === undefined || value === null || value === "") {
+    return new Date();
+  }
+
+  const paidAt = normalizeInvoiceDate(value);
+  if (!paidAt || paidAt.getTime() > Date.now()) {
+    throw new InvalidPaymentDateError(ERRORS.invalid.paymentDate);
+  }
+
+  return paidAt;
+};
 
 const pickUpdatableFields = (body, invoiceType) => {
   const allowed =
@@ -259,6 +294,18 @@ const updateInvoiceRecord = async (id, body = {}) => {
       updateData.invoiceDate = normalizeInvoiceDate(updateData.invoiceDate);
     }
 
+    // The bill keeps the details it was issued with. They change only when it
+    // moves to another customer, or when the user asks for the latest ones.
+    if ((existing.invoiceType || "sale") === "sale") {
+      const customerId = updateData.customer || existing.customer;
+      const customerChanged = String(customerId) !== String(existing.customer);
+
+      if (customerChanged || body.refreshCustomerDetails === true) {
+        const details = await loadCustomerDetails(customerId, session);
+        if (details || customerChanged) updateData.customerDetails = details;
+      }
+    }
+
     // Totals always come from the items we just normalized. When the request
     // carries no items, the stored totals are left exactly as they are.
     if (totals) {
@@ -277,8 +324,15 @@ const updateInvoiceRecord = async (id, body = {}) => {
     updateData.status = newStatus;
 
     if (newStatus === "paid") {
-      if (oldStatus !== "paid" || !existing.paidAt) {
+      // A date sent with the request wins, so the user can say when the money
+      // actually came in; otherwise a fresh payment is stamped today and an
+      // already-paid invoice keeps the date it has.
+      if (updateData.paidAt) {
+        updateData.paidAt = resolvePaidAt(updateData.paidAt);
+      } else if (oldStatus !== "paid" || !existing.paidAt) {
         updateData.paidAt = new Date();
+      } else {
+        delete updateData.paidAt;
       }
     } else {
       updateData.paidAt = null;
@@ -319,13 +373,12 @@ const updateInvoiceRecord = async (id, body = {}) => {
 
   if (!invoice) return null;
 
-  await invoice.populate("customer", "name address contact gstin dlNo");
-  await invoice.populate("items.medicine", MEDICINE_POPULATE_FIELDS);
-  return invoice;
+  return populateInvoice(invoice);
 };
 
 module.exports = {
   ImmutableFieldError,
+  InvalidPaymentDateError,
   MEDICINE_POPULATE_FIELDS,
   createInvoiceRecord,
   generateInvoiceNumberValue,

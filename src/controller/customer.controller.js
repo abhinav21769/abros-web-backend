@@ -1,4 +1,12 @@
 const Customer = require("../models/customer.model");
+const {
+  freezeCustomerDetailsOnInvoices,
+} = require("../services/customerDetails.service");
+const {
+  parseDlNumbers,
+  formatDlNumbers,
+  listsAnyDlNumber,
+} = require("../utils/dlNumbers");
 const { ERROR_CODES, sendSuccess, sendError } = require("../utils/response");
 const { SUCCESS, ERRORS, getUserMessage } = require("../utils/messages");
 
@@ -9,7 +17,10 @@ const normalizeCustomerPayload = (body = {}) => {
     const value = payload[field];
     if (value == null || String(value).trim() === "") {
       delete payload[field];
-    } else if (field === "gstin" || field === "dlNo") {
+    } else if (field === "dlNo") {
+      payload[field] = formatDlNumbers(value);
+      if (!payload[field]) delete payload[field];
+    } else if (field === "gstin") {
       payload[field] = String(value).trim().toUpperCase();
     } else {
       payload[field] = String(value).trim();
@@ -19,9 +30,39 @@ const normalizeCustomerPayload = (body = {}) => {
   return payload;
 };
 
+// The unique index only compares the whole `dlNo` string, so a licence shared
+// between two different lists has to be looked for. Licences the customer already
+// holds are not rechecked, or an old clash would block every other edit.
+const findTakenDlNumber = async (dlNo, current) => {
+  const held = parseDlNumbers(current?.dlNo);
+  const added = parseDlNumbers(dlNo).filter((number) => !held.includes(number));
+  if (!added.length) return null;
+
+  const other = await Customer.findOne({
+    ...(current ? { _id: { $ne: current._id } } : {}),
+    dlNo: listsAnyDlNumber(added),
+  });
+  if (!other) return null;
+
+  const taken = parseDlNumbers(other.dlNo);
+  return added.find((number) => taken.includes(number)) || null;
+};
+
+const sendDlNumberTaken = (res, number) =>
+  sendError(res, {
+    message: ERRORS.saveFailed.customer,
+    code: ERROR_CODES.DUPLICATE_KEY,
+    errorMessage: ERRORS.duplicate.dlNoTaken(number),
+    statusCode: 400,
+  });
+
 const createCustomer = async (req, res) => {
   try {
-    const customer = new Customer(normalizeCustomerPayload(req.body));
+    const payload = normalizeCustomerPayload(req.body);
+    const takenDlNo = await findTakenDlNumber(payload.dlNo);
+    if (takenDlNo) return sendDlNumberTaken(res, takenDlNo);
+
+    const customer = new Customer(payload);
     await customer.save();
     return sendSuccess(res, {
       message: SUCCESS.customer.created,
@@ -131,7 +172,7 @@ const getCustomerById = async (req, res) => {
 const getCustomerByDlNo = async (req, res) => {
   try {
     const customer = await Customer.findOne({
-      dlNo: req.params.dlNo.toUpperCase(),
+      dlNo: listsAnyDlNumber(parseDlNumbers(req.params.dlNo)),
     });
 
     if (!customer) {
@@ -156,9 +197,19 @@ const getCustomerByDlNo = async (req, res) => {
 
 const updateCustomer = async (req, res) => {
   try {
+    const current = await Customer.findById(req.params.id);
+    const payload = normalizeCustomerPayload(req.body);
+    const takenDlNo = await findTakenDlNumber(payload.dlNo, current);
+    if (takenDlNo) return sendDlNumberTaken(res, takenDlNo);
+
+    if (current) await freezeCustomerDetailsOnInvoices(current);
+
+    // An explicitly empty dlNo removes the last licence; an absent one is untouched.
+    const clearsDlNo = typeof req.body?.dlNo === "string" && !payload.dlNo;
+
     const customer = await Customer.findByIdAndUpdate(
       req.params.id,
-      normalizeCustomerPayload(req.body),
+      clearsDlNo ? { $set: payload, $unset: { dlNo: "" } } : payload,
       {
       new: true,
       runValidators: true,
@@ -190,6 +241,9 @@ const updateCustomer = async (req, res) => {
 
 const deleteCustomer = async (req, res) => {
   try {
+    const current = await Customer.findById(req.params.id);
+    if (current) await freezeCustomerDetailsOnInvoices(current);
+
     const customer = await Customer.findByIdAndDelete(req.params.id);
 
     if (!customer) {
