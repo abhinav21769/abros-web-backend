@@ -1,5 +1,6 @@
 const { ERROR_CODES, sendSuccess, sendError } = require("../utils/response");
 const { ERRORS } = require("../utils/messages");
+const logger = require("../utils/logger");
 const {
   getDashboardStatsData,
   getProductWiseMonthlySalesData,
@@ -31,10 +32,11 @@ const getProductWiseMonthlySales = async (req, res) => {
 
     return sendSuccess(res, { data });
   } catch (error) {
+    logger.error("Failed to load a sales report", error);
     return sendError(res, {
-      message: "Failed to load quarterly product sales report",
+      message: ERRORS.loadFailed.salesReport,
       code: ERROR_CODES.INTERNAL_ERROR,
-      errorMessage: error.message || "Failed to load quarterly product sales report",
+      errorMessage: ERRORS.loadFailed.salesReport,
       statusCode: 500,
     });
   }
@@ -47,10 +49,11 @@ const getCustomerWiseSales = async (req, res) => {
 
     return sendSuccess(res, { data });
   } catch (error) {
+    logger.error("Failed to load a sales report", error);
     return sendError(res, {
-      message: "Failed to load quarterly customer sales report",
+      message: ERRORS.loadFailed.salesReport,
       code: ERROR_CODES.INTERNAL_ERROR,
-      errorMessage: error.message || "Failed to load quarterly customer sales report",
+      errorMessage: ERRORS.loadFailed.salesReport,
       statusCode: 500,
     });
   }
@@ -63,10 +66,11 @@ const getCustomerProductMonthlySales = async (req, res) => {
 
     return sendSuccess(res, { data });
   } catch (error) {
+    logger.error("Failed to load a sales report", error);
     return sendError(res, {
-      message: "Failed to load customer product monthly sales report",
+      message: ERRORS.loadFailed.salesReport,
       code: ERROR_CODES.INTERNAL_ERROR,
-      errorMessage: error.message || "Failed to load customer product monthly sales report",
+      errorMessage: ERRORS.loadFailed.salesReport,
       statusCode: 500,
     });
   }

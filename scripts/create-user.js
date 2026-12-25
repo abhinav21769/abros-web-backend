@@ -3,11 +3,12 @@ const mongoose = require("mongoose");
 const User = require("../src/models/user.model");
 
 async function main() {
-  const [, , username, password, name] = process.argv;
+  const [, , username, password, name, role = "viewer"] = process.argv;
 
-  if (!username || !password) {
+  if (!username || !password || !User.ROLES.includes(role)) {
     console.error(
-      "Usage: node scripts/create-user.js <username> <password> [name]",
+      "Usage: node scripts/create-user.js <username> <password> [name] [admin|viewer]\n" +
+        "An admin can do everything. A viewer, the default, can only look.",
     );
     process.exit(1);
   }
@@ -29,10 +30,11 @@ async function main() {
     username,
     password,
     name,
+    role,
   });
 
   console.log(
-    `User created: ${user.username}${user.name ? ` (${user.name})` : ""}`,
+    `User created: ${user.username}${user.name ? ` (${user.name})` : ""}, ${user.role}`,
   );
   await mongoose.disconnect();
 }

@@ -1,6 +1,7 @@
 const express = require("express");
 const authController = require("../controller/auth.controller");
 const { authenticate, requireAdminSecret } = require("../middleware/auth.middleware");
+const { adminSecretLimiter, passwordChangeLimiter } = require("../middleware/rateLimits");
 const rateLimit = require("express-rate-limit");
 
 // H-4 FIX: Rate limit login to prevent brute-force attacks
@@ -25,6 +26,7 @@ const router = express.Router();
 
 router.post("/login", loginLimiter, authController.login);
 router.get("/me", authenticate, authController.getMe);
-router.post("/users", requireAdminSecret, authController.createUser);
+router.post("/password", authenticate, passwordChangeLimiter, authController.changePassword);
+router.post("/users", adminSecretLimiter, requireAdminSecret, authController.createUser);
 
 module.exports = router;

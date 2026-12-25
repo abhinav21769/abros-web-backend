@@ -10,8 +10,7 @@ const {
 const { ERROR_CODES, sendSuccess, sendError } = require("../utils/response");
 const { SUCCESS, ERRORS, getUserMessage } = require("../utils/messages");
 const logger = require("../utils/logger");
-
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const { containsText, escapeRegex } = require("../utils/escapeRegex");
 
 const sendNotFound = (res) =>
   sendError(res, {
@@ -54,7 +53,7 @@ const buildListFilter = ({ search, customerName, from, to }) => {
   }
 
   if (search) {
-    const pattern = { $regex: escapeRegex(String(search).trim()), $options: "i" };
+    const pattern = containsText(String(search).trim());
     filter.$or = [{ customerName: pattern }, { remarks: pattern }];
   }
 

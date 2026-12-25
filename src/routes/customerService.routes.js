@@ -1,6 +1,7 @@
 const express = require("express");
 const rateLimit = require("express-rate-limit");
 const customerServiceController = require("../controller/customerService.controller");
+const { denyWritesForViewers } = require("../middleware/auth.middleware");
 const { requireSectionUnlock } = require("../middleware/sectionLock.middleware");
 
 // Same shape as the login limiter: only wrong passwords count against the
@@ -23,7 +24,8 @@ const router = express.Router();
 
 router.post("/unlock", unlockLimiter, customerServiceController.unlock);
 
-router.use(requireSectionUnlock);
+// After the unlock, which is a POST that a viewer with the password may make.
+router.use(requireSectionUnlock, denyWritesForViewers);
 router.get("/", customerServiceController.listEntries);
 router.get("/customers", customerServiceController.listCustomerNames);
 router.post("/", customerServiceController.createEntry);

@@ -2,6 +2,8 @@ const Purchase = require("../models/purchase.model");
 const { ERROR_CODES, sendSuccess, sendError } = require("../utils/response");
 const { SUCCESS, ERRORS, getUserMessage } = require("../utils/messages");
 const logger = require("../utils/logger");
+const { containsText, escapeRegex } = require("../utils/escapeRegex");
+const { actorOf, recordBillCreated } = require("../services/activity.service");
 const {
   addStockForItems,
   withTransaction,
@@ -75,6 +77,16 @@ const createPurchase = async (req, res) => {
         referenceLabel: created.purchaseNumber,
       });
 
+      await recordBillCreated(
+        {
+          _id: created._id,
+          invoiceNumber: created.purchaseNumber,
+          invoiceType: "purchase",
+        },
+        actorOf(req.user),
+        session,
+      );
+
       return created;
     });
 
@@ -116,10 +128,10 @@ const getAllPurchases = async (req, res) => {
 
     const filter = {};
     if (purchaseNumber) {
-      filter.purchaseNumber = { $regex: purchaseNumber, $options: "i" };
+      filter.purchaseNumber = containsText(purchaseNumber);
     }
     if (supplier) {
-      filter.supplier = { $regex: supplier, $options: "i" };
+      filter.supplier = containsText(supplier);
     }
 
     const skip = (page - 1) * limit;
@@ -191,7 +203,6 @@ const generatePurchaseNumber = async (req, res) => {
     );
     const shortYear = String(year).slice(-2);
     const prefix = `PUR-${shortYear}-`;
-    const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
     const existingPurchases = await Purchase.find({
       purchaseNumber: {

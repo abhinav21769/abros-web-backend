@@ -26,6 +26,10 @@ const SUCCESS = {
   auth: {
     login: "Signed in successfully.",
     userCreated: "User created successfully.",
+    userUpdated: "User details saved.",
+    userDeleted: "User removed successfully.",
+    passwordChanged: "Password changed. Other devices have been signed out.",
+    passwordReset: "New password saved. They have been signed out everywhere.",
   },
 };
 
@@ -38,6 +42,8 @@ const ERRORS = {
     customerByDlNo: "No customer found with this Drug License number.",
     invoice: "This invoice could not be found.",
     purchase: "This purchase entry could not be found.",
+    user: "This user could not be found.",
+    activity: "This history entry could not be found.",
     route: "The page or link you used is not available.",
     customerServiceEntry: "This entry could not be found.",
   },
@@ -61,6 +67,9 @@ const ERRORS = {
     purchaseNumber: "Could not create a new purchase number. Please try again.",
     ledger: "Could not load stock ledger. Please refresh and try again.",
     customerServiceEntries: "Could not load customer service entries. Please refresh and try again.",
+    users: "Could not load users. Please refresh and try again.",
+    activity: "Could not load the history. Please refresh and try again.",
+    salesReport: "Could not load the sales report. Please refresh and try again.",
   },
   saveFailed: {
     medicine: "Could not save medicine. Please check the details and try again.",
@@ -68,6 +77,8 @@ const ERRORS = {
     invoice: "Could not save invoice. Please check the details and try again.",
     purchase: "Could not save purchase entry. Please check the details and try again.",
     customerServiceEntry: "Could not save entry. Please check the details and try again.",
+    user: "Could not save user. Please check the details and try again.",
+    password: "Could not change the password. Please try again.",
   },
   insufficientStock:
     "Not enough stock in inventory for one or more medicines on this invoice.",
@@ -83,6 +94,7 @@ const ERRORS = {
     customer: "Could not remove customer. Please try again.",
     invoice: "Could not delete invoice. Please try again.",
     customerServiceEntry: "Could not remove entry. Please try again.",
+    user: "Could not remove user. Please try again.",
   },
   invalid: {
     paymentDate: "Payment date must be a valid date that is not in the future.",
@@ -102,6 +114,12 @@ const ERRORS = {
   auth: {
     unauthorized: "Please sign in to continue.",
     forbidden: "You are not allowed to perform this action.",
+    readOnly: "Your account can only view. Ask an admin to make changes.",
+    wrongPassword: "Your current password is not correct.",
+    samePassword: "Please choose a password different from the current one.",
+    ownAccount: "You cannot remove, turn off or change the role of your own account.",
+    ownPassword: "Use Change password to change your own password.",
+    lastAdmin: "There must be at least one active admin.",
     invalidCredentials: "Invalid username or password.",
     loginFailed: "Could not sign in. Please try again.",
     userCreateFailed: "Could not create user. Please check the details and try again.",
@@ -140,6 +158,7 @@ const VALIDATION_MESSAGES = {
   "Date is required": "Please select a date.",
   "Customer name is too long": "Customer name must be 200 characters or fewer.",
   "Remarks are too long": "Remarks must be 1000 characters or fewer.",
+  "Password is too long": "Password must be 72 characters or fewer.",
 };
 
 const DUPLICATE_FIELD_LABELS = {

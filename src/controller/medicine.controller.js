@@ -3,6 +3,7 @@ const { ERROR_CODES, sendSuccess, sendError } = require("../utils/response");
 const { SUCCESS, ERRORS, getUserMessage } = require("../utils/messages");
 const { withTransaction } = require("../services/inventory.service");
 const { recordLedgerEntry } = require("../services/ledger.service");
+const { containsText } = require("../utils/escapeRegex");
 
 const createMedicine = async (req, res) => {
   try {
@@ -70,14 +71,14 @@ const getAllMedicines = async (req, res) => {
     const conditions = [];
 
     if (name) {
-      filter.name = { $regex: name, $options: "i" };
+      filter.name = containsText(name);
     }
 
     if (batchNumber) {
       conditions.push({
         $or: [
-          { batchNumber: { $regex: batchNumber, $options: "i" } },
-          { "batches.batchNumber": { $regex: batchNumber, $options: "i" } },
+          { batchNumber: containsText(batchNumber) },
+          { "batches.batchNumber": containsText(batchNumber) },
         ],
       });
     }

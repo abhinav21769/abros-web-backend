@@ -20,6 +20,7 @@ const {
   money,
 } = require("./billDraft.service");
 const { InsufficientStockError } = require("./inventory.service");
+const { TELEGRAM_ACTOR } = require("./activity.service");
 const {
   buildPendingReport,
   buildStockReport,
@@ -420,7 +421,11 @@ const confirmDraft = async (chatId, session) => {
 
   try {
     if (draft.mode === "cancel") {
-      await updateInvoiceRecord(draft.invoiceId, { status: "cancelled" });
+      await updateInvoiceRecord(
+        draft.invoiceId,
+        { status: "cancelled" },
+        TELEGRAM_ACTOR,
+      );
       session.draft = null;
       session.lastInvoiceId = null;
       await sendTelegramMessage(
@@ -448,8 +453,12 @@ const confirmDraft = async (chatId, session) => {
         ? await updateInvoiceRecord(
             draft.invoiceId,
             draftToUpdatePayload(draft, draft.customer.id),
+            TELEGRAM_ACTOR,
           )
-        : await createInvoiceRecord(draftToCreatePayload(draft, draft.customer.id));
+        : await createInvoiceRecord(
+            draftToCreatePayload(draft, draft.customer.id),
+            TELEGRAM_ACTOR,
+          );
 
     if (!invoice) {
       session.draft = null;

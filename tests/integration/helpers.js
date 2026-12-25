@@ -10,6 +10,7 @@ const createTestUser = async (overrides = {}) => {
     password: overrides.password || "password123",
     name: overrides.name || "Test User",
     isActive: overrides.isActive !== undefined ? overrides.isActive : true,
+    role: overrides.role || "admin",
     ...overrides,
   });
 
