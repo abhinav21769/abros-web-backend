@@ -14,7 +14,8 @@ npm run dev
 |---------|-------------|
 | `npm run dev` | Start dev server with nodemon (NODE_ENV=development) |
 | `npm start` | Start production server (NODE_ENV=production) |
-| `npm run create-user` | Create admin user via CLI |
+| `npm test` | Run the tests (Jest, in-memory MongoDB) |
+| `npm run create-user` | Create a user via CLI: `<username> <password> [name] [admin\|viewer]`, viewer by default |
 | `npm run migrate-batches` | Run batch migration script |
 
 ## Environment Variables
@@ -34,7 +35,11 @@ Optional but required for features:
 
 - **Entry point**: `app.js` → validates env, connects MongoDB, starts Express + Telegram polling
 - **Auth**: JWT Bearer tokens; `authenticate` middleware protects all `/api/*` except `/api/auth` and `/api/telegram`
-- **Admin user creation**: `POST /api/auth/users` with `X-Admin-Secret` header
+- **Roles**: `User.role` is `admin` or `viewer`. `denyWritesForViewers` guards every data router, so a viewer can only read; `requireAdmin` guards `/api/users` and `/api/activity`. Accounts from before roles become admins when the server starts
+- **Sessions**: the token carries the user's `tokenVersion`, which goes up when the password changes, so older tokens stop working. Users are cached for 5 minutes: call `invalidateUserCache(userId)` after changing one
+- **History**: every change to a bill or an account is recorded by `services/activity.service.js`; for a bill, inside the same transaction as the change. There is no route to edit or delete an entry
+- **Search text** from a request goes into a query through `utils/escapeRegex.js`, never straight into `$regex`
+- **User creation without signing in**: `POST /api/auth/users` with `X-Admin-Secret` header, limited to 5 wrong secrets per 15 minutes
 - **Swagger**: Only in development at `/api-docs`
 - **Sentry**: Initialized in `instrument.js` (loaded first in app.js); lower trace sample rate in prod
 
@@ -48,7 +53,7 @@ Optional but required for features:
 
 ## Deployment
 
-- Render via `render.yaml`: `npm install` → `npm start`
+- Render via `render.yaml`: `npm install` → `npm start`, once the Tests workflow has passed (`autoDeployTrigger: checksPass`; a service not managed by a Blueprint needs Settings → Auto-Deploy → "After CI Checks Pass")
 - Health check: `GET /health`
 - Set `NODE_ENV=production` in Render env vars
 - Swagger disabled in production
@@ -58,4 +63,4 @@ Optional but required for features:
 - Server exits on missing `MONGO_URI` or `JWT_SECRET` (see `validateEnvironment` in app.js:116)
 - CORS uses explicit allowlist, not wildcard (app.js:30-48)
 - Telegram polling starts automatically on server start (app.js:134)
-- No test suite configured (`npm test` returns error)
+- The Telegram webhook refuses everything until `TELEGRAM_WEBHOOK_SECRET` is set

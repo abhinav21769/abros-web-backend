@@ -3,6 +3,8 @@ const Customer = require("../models/customer.model");
 const { ERROR_CODES, sendSuccess, sendError } = require("../utils/response");
 const { SUCCESS, ERRORS, getUserMessage } = require("../utils/messages");
 const logger = require("../utils/logger");
+const { containsText } = require("../utils/escapeRegex");
+const { actorOf, recordBillDeleted } = require("../services/activity.service");
 
 const {
   ImmutableFieldError,
@@ -27,7 +29,7 @@ const {
 
 const createInvoice = async (req, res) => {
   try {
-    const invoice = await createInvoiceRecord(req.body);
+    const invoice = await createInvoiceRecord(req.body, actorOf(req.user));
 
     return sendSuccess(res, {
       message: SUCCESS.invoice.created,
@@ -91,23 +93,23 @@ const getAllInvoices = async (req, res) => {
     }
     if (customer) filter.customer = customer;
 
-    const searchTerm = (search || invoiceNumber || "").trim();
+    const searchTerm = String(search || invoiceNumber || "").trim();
     if (searchTerm) {
       const matchingCustomers = await Customer.find({
         $or: [
-          { name: { $regex: searchTerm, $options: "i" } },
-          { contact: { $regex: searchTerm, $options: "i" } },
+          { name: containsText(searchTerm) },
+          { contact: containsText(searchTerm) },
         ],
       }).select("_id");
       const matchingCustomerIds = matchingCustomers.map((c) => c._id);
 
       filter.$or = [
-        { invoiceNumber: { $regex: searchTerm, $options: "i" } },
+        { invoiceNumber: containsText(searchTerm) },
         { customer: { $in: matchingCustomerIds } },
-        { "customerDetails.name": { $regex: searchTerm, $options: "i" } },
-        { "customerDetails.contact": { $regex: searchTerm, $options: "i" } },
-        { supplier: { $regex: searchTerm, $options: "i" } },
-        { supplierContact: { $regex: searchTerm, $options: "i" } },
+        { "customerDetails.name": containsText(searchTerm) },
+        { "customerDetails.contact": containsText(searchTerm) },
+        { supplier: containsText(searchTerm) },
+        { supplierContact: containsText(searchTerm) },
       ];
     }
 
@@ -171,7 +173,11 @@ const getInvoiceById = async (req, res) => {
 
 const updateInvoice = async (req, res) => {
   try {
-    const invoice = await updateInvoiceRecord(req.params.id, req.body || {});
+    const invoice = await updateInvoiceRecord(
+      req.params.id,
+      req.body || {},
+      actorOf(req.user),
+    );
 
     if (!invoice) {
       return sendError(res, {
@@ -244,6 +250,8 @@ const deleteInvoice = async (req, res) => {
 
       // A cancelled bill is not kept: the record is removed so its number goes
       // back to the series and the next invoice reuses it instead of skipping.
+      // The history keeps a full copy of it.
+      await recordBillDeleted(existing, actorOf(req.user), session);
       const removed = existing.toObject();
       await existing.deleteOne({ session });
 

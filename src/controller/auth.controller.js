@@ -2,16 +2,21 @@ const jwt = require("jsonwebtoken");
 const User = require("../models/user.model");
 const { ERROR_CODES, sendSuccess, sendError } = require("../utils/response");
 const { SUCCESS, ERRORS, getUserMessage } = require("../utils/messages");
+const { toUserResponse } = require("../utils/serializers");
+const { invalidateUserCache } = require("../middleware/auth.middleware");
+const { actorOf, recordUserActivity } = require("../services/activity.service");
 
-const signToken = (userId) => {
+const signToken = (user) => {
   const secret = process.env.JWT_SECRET;
   if (!secret) {
     throw new Error("JWT_SECRET is not configured");
   }
 
-  return jwt.sign({ userId }, secret, {
-    expiresIn: process.env.JWT_EXPIRES_IN || "7d",
-  });
+  return jwt.sign(
+    { userId: user._id, tokenVersion: user.tokenVersion || 0 },
+    secret,
+    { expiresIn: process.env.JWT_EXPIRES_IN || "7d" },
+  );
 };
 
 const logger = require("../utils/logger");
@@ -55,17 +60,13 @@ const login = async (req, res) => {
       });
     }
 
-    const token = signToken(user._id);
+    const token = signToken(user);
 
     return sendSuccess(res, {
       message: SUCCESS.auth.login,
       data: {
         token,
-        user: {
-          id: user._id,
-          username: user.username,
-          name: user.name,
-        },
+        user: toUserResponse(user),
       },
     });
   } catch (error) {
@@ -81,33 +82,67 @@ const login = async (req, res) => {
 const getMe = async (req, res) => {
   return sendSuccess(res, {
     data: {
-      user: {
-        id: req.user._id,
-        username: req.user.username,
-        name: req.user.name,
-      },
+      user: toUserResponse(req.user),
     },
   });
 };
 
+// Changing the password signs the user out everywhere (the model raises their
+// token version), so this answers with a new token for the device they are on.
+const changePassword = async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    const user = await User.findById(req.user._id).select("+password");
+
+    // Not a 401: the app reads that as a lost session and signs the user out.
+    const refuse = (errorMessage) =>
+      sendError(res, {
+        message: errorMessage,
+        code: ERROR_CODES.VALIDATION_ERROR,
+        errorMessage,
+        statusCode: 400,
+      });
+    if (!(await user.comparePassword(String(currentPassword ?? "")))) {
+      logger.warn(`Wrong current password on a password change by '${user.username}'`);
+      return refuse(ERRORS.auth.wrongPassword);
+    }
+    if (newPassword === currentPassword) return refuse(ERRORS.auth.samePassword);
+
+    user.password = newPassword;
+    await user.save();
+    invalidateUserCache(user._id);
+    await recordUserActivity("password", user, actorOf(user));
+
+    return sendSuccess(res, {
+      message: SUCCESS.auth.passwordChanged,
+      data: { token: signToken(user), user: toUserResponse(user) },
+    });
+  } catch (error) {
+    return sendError(res, {
+      message: ERRORS.saveFailed.password,
+      code: ERROR_CODES.VALIDATION_ERROR,
+      errorMessage: getUserMessage(error, ERRORS.saveFailed.password),
+      statusCode: 400,
+    });
+  }
+};
+
 const createUser = async (req, res) => {
   try {
-    const { username, password, name } = req.body;
+    const { username, password, name, role } = req.body;
 
     const user = await User.create({
       username,
       password,
       name,
+      role,
     });
+    await recordUserActivity("created", user, { name: "Admin secret" });
 
     return sendSuccess(res, {
       message: SUCCESS.auth.userCreated,
       data: {
-        user: {
-          id: user._id,
-          username: user.username,
-          name: user.name,
-        },
+        user: toUserResponse(user),
       },
       statusCode: 201,
     });
@@ -127,5 +162,6 @@ const createUser = async (req, res) => {
 module.exports = {
   login,
   getMe,
+  changePassword,
   createUser,
 };

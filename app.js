@@ -16,7 +16,9 @@ const dashboardRoutes = require("./src/routes/dashboard.routes");
 const gstRoutes = require("./src/routes/gst.routes");
 const customerServiceRoutes = require("./src/routes/customerService.routes");
 const telegramRoutes = require("./src/routes/telegram.routes");
-const { authenticate } = require("./src/middleware/auth.middleware");
+const userRoutes = require("./src/routes/user.routes");
+const activityRoutes = require("./src/routes/activity.routes");
+const { authenticate, denyWritesForViewers } = require("./src/middleware/auth.middleware");
 const { ERROR_CODES, sendSuccess, sendError } = require("./src/utils/response");
 const { getVersionInfo } = require("./src/utils/version");
 const { ERRORS } = require("./src/utils/messages");
@@ -92,13 +94,15 @@ app.get("/", (req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/telegram", telegramRoutes);
-app.use("/api/medicines", authenticate, medicineRoutes);
-app.use("/api/customers", authenticate, customerRoutes);
-app.use("/api/invoices", authenticate, invoiceRoutes);
-app.use("/api/purchases", authenticate, purchaseRoutes);
-app.use("/api/ledger", authenticate, ledgerRoutes);
-app.use("/api/dashboard", authenticate, dashboardRoutes);
-app.use("/api/gst", authenticate, gstRoutes);
+app.use("/api/users", authenticate, userRoutes);
+app.use("/api/activity", authenticate, activityRoutes);
+app.use("/api/medicines", authenticate, denyWritesForViewers, medicineRoutes);
+app.use("/api/customers", authenticate, denyWritesForViewers, customerRoutes);
+app.use("/api/invoices", authenticate, denyWritesForViewers, invoiceRoutes);
+app.use("/api/purchases", authenticate, denyWritesForViewers, purchaseRoutes);
+app.use("/api/ledger", authenticate, denyWritesForViewers, ledgerRoutes);
+app.use("/api/dashboard", authenticate, denyWritesForViewers, dashboardRoutes);
+app.use("/api/gst", authenticate, denyWritesForViewers, gstRoutes);
 app.use("/api/customer-services", authenticate, customerServiceRoutes);
 
 Sentry.setupExpressErrorHandler(app);

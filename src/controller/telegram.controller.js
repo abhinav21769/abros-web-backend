@@ -5,6 +5,7 @@ const {
   registerBotCommands,
   UPDATE_TYPES,
 } = require("../services/telegramBot.service");
+const { secretsMatch } = require("../utils/safeCompare");
 
 const getTelegramStatus = async (req, res) => {
   return sendSuccess(res, {
@@ -17,11 +18,13 @@ const getTelegramStatus = async (req, res) => {
 };
 
 const handleWebhook = async (req, res) => {
-  const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
-
+  // With no secret set up, nothing can prove a message came from Telegram, so
+  // every message is refused.
   if (
-    expectedSecret &&
-    req.get("X-Telegram-Bot-Api-Secret-Token") !== expectedSecret
+    !secretsMatch(
+      req.get("X-Telegram-Bot-Api-Secret-Token"),
+      process.env.TELEGRAM_WEBHOOK_SECRET,
+    )
   ) {
     return sendError(res, {
       message: "Unauthorized Telegram webhook request.",

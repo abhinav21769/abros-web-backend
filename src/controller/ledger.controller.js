@@ -1,6 +1,7 @@
 const StockLedger = require("../models/stockLedger.model");
 const { ERROR_CODES, sendSuccess, sendError } = require("../utils/response");
 const { ERRORS } = require("../utils/messages");
+const { containsText } = require("../utils/escapeRegex");
 
 const getLedgerEntries = async (req, res) => {
   try {
@@ -14,14 +15,18 @@ const getLedgerEntries = async (req, res) => {
       search,
     } = req.query;
 
+    // M-3 FIX: Validate sortBy against allowlist
+    const ALLOWED_SORT_FIELDS = ["createdAt", "medicineName", "type", "quantityChange"];
+    const safeSortBy = ALLOWED_SORT_FIELDS.includes(sortBy) ? sortBy : "createdAt";
+
     const filter = {};
     if (medicine) filter.medicine = medicine;
     if (type) filter.type = type;
     if (search) {
       filter.$or = [
-        { medicineName: { $regex: search, $options: "i" } },
-        { batchNumber: { $regex: search, $options: "i" } },
-        { referenceLabel: { $regex: search, $options: "i" } },
+        { medicineName: containsText(search) },
+        { batchNumber: containsText(search) },
+        { referenceLabel: containsText(search) },
       ];
     }
 
@@ -30,7 +35,7 @@ const getLedgerEntries = async (req, res) => {
 
     const entries = await StockLedger.find(filter)
       .populate("medicine", "name batchNumber packagingType")
-      .sort({ [sortBy]: sortOrder })
+      .sort({ [safeSortBy]: sortOrder })
       .limit(parseInt(limit))
       .skip(skip);
 

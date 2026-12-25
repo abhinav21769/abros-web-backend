@@ -10,6 +10,7 @@ const createTestUser = async (overrides = {}) => {
     password: overrides.password || "password123",
     name: overrides.name || "Test User",
     isActive: overrides.isActive !== undefined ? overrides.isActive : true,
+    role: overrides.role || "admin",
     ...overrides,
   });
 
@@ -22,13 +23,16 @@ const createTestUser = async (overrides = {}) => {
   return { user, token };
 };
 
+// Counted, not random: the GSTIN is unique in the database, and two random ones can match.
+let nextGstinDigits = 1000;
+
 const createTestCustomer = async (overrides = {}) => {
   const unique = Date.now() + Math.random().toString(36).substring(2, 7);
   return Customer.create({
     name: overrides.name || `Pharmacy Test ${unique}`,
     address: overrides.address || "123 Medical Enclave, New Delhi",
     contact: overrides.contact || "9876543210",
-    gstin: overrides.gstin || `07AAAAA${Math.floor(1000 + Math.random() * 9000)}A1Z5`,
+    gstin: overrides.gstin || `07AAAAA${nextGstinDigits++}A1Z5`,
     dlNo: overrides.dlNo || `DL-${unique}`,
     ...overrides,
   });

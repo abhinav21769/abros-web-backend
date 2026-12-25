@@ -25,6 +25,9 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
+  // Users are cached for five minutes, longer than any test.
+  require("../src/middleware/auth.middleware").invalidateUserCache();
+
   if (mongoose.connection.readyState === 1) {
     const collections = mongoose.connection.collections;
     for (const key in collections) {

@@ -3,6 +3,7 @@ const Medicine = require("../models/medicine.model");
 const Customer = require("../models/customer.model");
 const Invoice = require("../models/invoice.model");
 const { getFinancialYearStart } = require("../utils/quarterUtils");
+const { containsText } = require("../utils/escapeRegex");
 
 const facetCount = (arr) => arr[0]?.count ?? 0;
 const facetSum = (arr) => arr[0]?.total ?? 0;
@@ -296,9 +297,9 @@ const getProductWiseMonthlySalesData = async ({ year, financialYear, search } = 
     pipeline.push({
       $match: {
         $or: [
-          { "items.medicineName": { $regex: sTerm, $options: "i" } },
-          { "medicineDoc.name": { $regex: sTerm, $options: "i" } },
-          { "customerDoc.name": { $regex: sTerm, $options: "i" } },
+          { "items.medicineName": containsText(sTerm) },
+          { "medicineDoc.name": containsText(sTerm) },
+          { "customerDoc.name": containsText(sTerm) },
         ],
       },
     });
