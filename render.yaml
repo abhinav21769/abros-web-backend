@@ -5,6 +5,8 @@ services:
     runtime: node
     plan: free
     branch: prod
+    # Only after the Tests workflow has passed on GitHub
+    autoDeployTrigger: checksPass
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /health
@@ -40,6 +42,7 @@ services:
     runtime: node
     plan: free
     branch: dev
+    autoDeployTrigger: checksPass
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /health

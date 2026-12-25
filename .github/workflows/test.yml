@@ -1,0 +1,22 @@
+name: Tests
+# Render waits for this before it deploys (autoDeployTrigger in render.yaml), so it
+# has to run on the branches that are deployed as well as on pull requests.
+on:
+  push:
+    branches:
+      - prod
+      - dev
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm test

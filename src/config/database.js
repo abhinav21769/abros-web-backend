@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 require("../models/customer.model");
+const User = require("../models/user.model");
 const logger = require("../utils/logger");
 
 async function ensureCustomerDataAndIndexes() {
@@ -23,6 +24,18 @@ async function ensureCustomerDataAndIndexes() {
   await mongoose.model("Customer").syncIndexes();
 }
 
+// Accounts from before roles existed could do everything, so they stay admins.
+// New accounts always get a role, and one without a role cannot change anything.
+async function giveOldUsersARole() {
+  const { modifiedCount } = await User.collection.updateMany(
+    { role: { $exists: false } },
+    { $set: { role: "admin" } },
+  );
+  if (modifiedCount) {
+    logger.info(`Users: made ${modifiedCount} account(s) without a role an admin`);
+  }
+}
+
 const connectDB = async () => {
   try {
     await mongoose.connect(
@@ -35,6 +48,7 @@ const connectDB = async () => {
     );
 
     await ensureCustomerDataAndIndexes();
+    await giveOldUsersARole();
     logger.info("MongoDB connected successfully");
   } catch (error) {
     logger.error("MongoDB connection error", error);
@@ -43,3 +57,4 @@ const connectDB = async () => {
 };
 
 module.exports = connectDB;
+module.exports.giveOldUsersARole = giveOldUsersARole;

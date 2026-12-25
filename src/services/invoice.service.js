@@ -1,6 +1,12 @@
 const Invoice = require("../models/invoice.model");
 const { buildInvoiceTotals } = require("../utils/invoiceTax");
 const { ERRORS } = require("../utils/messages");
+const { escapeRegex } = require("../utils/escapeRegex");
+const {
+  recordBillCreated,
+  recordBillDeleted,
+  recordBillUpdated,
+} = require("./activity.service");
 const {
   CUSTOMER_POPULATE_FIELDS,
   loadCustomerDetails,
@@ -16,8 +22,6 @@ const {
 
 const MEDICINE_POPULATE_FIELDS =
   "name mrp rate packagingType batchNumber expiryDate manufacturer hsn gstRate";
-
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const normalizeInvoiceDate = (value) => {
   if (!value) return undefined;
@@ -110,7 +114,8 @@ const populateInvoice = async (invoice) => {
   return withBilledCustomer(invoice);
 };
 
-const createInvoiceRecord = async (payload) => {
+/** `actor`: who is making the bill, for the history (see activity.service). */
+const createInvoiceRecord = async (payload, actor) => {
   const { items, invoiceDate, invoiceType, ...rest } = payload;
   const type = normalizeInvoiceType(invoiceType);
   const { items: normalizedItems, subtotal, total } = buildInvoiceTotals(items);
@@ -171,6 +176,7 @@ const createInvoiceRecord = async (payload) => {
     created.set("items", normalizedItems);
 
     await created.save({ session });
+    await recordBillCreated(created, actor, session);
 
     return created;
   });
@@ -271,9 +277,9 @@ const assertInvoiceNumberUnchanged = (body, existing) => {
  * Applies an edit to an existing invoice: re-derives totals from the items,
  * moves stock to match, and removes the bill when it is cancelled. Shared by
  * the HTTP controller and the Telegram bot so both follow the same rules.
- * Resolves to null when the invoice does not exist.
+ * Resolves to null when the invoice does not exist. `actor` is who made the edit.
  */
-const updateInvoiceRecord = async (id, body = {}) => {
+const updateInvoiceRecord = async (id, body = {}, actor) => {
   const totals = body.items ? buildInvoiceTotals(body.items) : null;
 
   const invoice = await withTransaction(async (session) => {
@@ -284,6 +290,7 @@ const updateInvoiceRecord = async (id, body = {}) => {
     }
 
     assertInvoiceNumberUnchanged(body, existing);
+    const before = existing.toObject();
 
     const updateData = pickUpdatableFields(
       body,
@@ -357,6 +364,7 @@ const updateInvoiceRecord = async (id, body = {}) => {
     // Cancelling is not a state the app stores: the bill is removed so its
     // number returns to the series. Stock was already put back above.
     if (newStatus === "cancelled") {
+      await recordBillDeleted(existing, actor, session);
       await existing.deleteOne({ session });
       // Reported back as cancelled even though nothing was written, so the
       // caller sees the outcome it asked for.
@@ -364,11 +372,14 @@ const updateInvoiceRecord = async (id, body = {}) => {
       return existing;
     }
 
-    return Invoice.findByIdAndUpdate(id, updateData, {
+    const updated = await Invoice.findByIdAndUpdate(id, updateData, {
       new: true,
       runValidators: true,
       session,
     });
+    await recordBillUpdated(before, updated.toObject(), actor, session);
+
+    return updated;
   });
 
   if (!invoice) return null;

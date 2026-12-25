@@ -9,6 +9,7 @@ const {
 } = require("../utils/dlNumbers");
 const { ERROR_CODES, sendSuccess, sendError } = require("../utils/response");
 const { SUCCESS, ERRORS, getUserMessage } = require("../utils/messages");
+const { containsText } = require("../utils/escapeRegex");
 
 const normalizeCustomerPayload = (body = {}) => {
   const payload = { ...body };
@@ -99,19 +100,19 @@ const getAllCustomers = async (req, res) => {
     const filter = {};
 
     if (name) {
-      filter.name = { $regex: name, $options: "i" };
+      filter.name = containsText(name);
     }
 
     if (contact) {
-      filter.contact = { $regex: contact, $options: "i" };
+      filter.contact = containsText(contact);
     }
 
     if (dlNo) {
-      filter.dlNo = { $regex: dlNo, $options: "i" };
+      filter.dlNo = containsText(dlNo);
     }
 
     if (gstin) {
-      filter.gstin = { $regex: gstin, $options: "i" };
+      filter.gstin = containsText(gstin);
     }
 
     const skip = (page - 1) * limit;
